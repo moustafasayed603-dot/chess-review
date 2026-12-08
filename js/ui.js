@@ -355,7 +355,7 @@ function viewGame(id) {
     '<div class="res-badge">' + esc(review.result) + '</div>',
     '</div>',
     '<div class="acc-row">' + accuracyBlock(review, 'w') + accuracyBlock(review, 'b') + '</div>',
-    mySummary ? '<div class="level"><span>مستواك في هذه المباراة ≈</span><b>' + (mySummary.rating || '—') + '</b><span class="lvl-note">تقدير من دقة نقلاتك في المباراة دي</span>' + (review.moves.length < 24 ? '<span class="lvl-note warn">مباراة قصيرة (' + Math.ceil(review.moves.length / 2) + ' نقلة)، فالتقدير ده أقل ثقة</span>' : '') + '</div>' : '',
+    mySummary ? '<div class="level"><span>مستواك في هذه المباراة ≈</span><b>' + (mySummary.rating || '—') + '</b><span class="lvl-note">تقدير من دقة نقلاتك في المباراة دي</span>' + (review.moves.length < 30 ? '<span class="lvl-note warn">مباراة قصيرة (' + Math.ceil(review.moves.length / 2) + ' نقلة)، فالتقدير ده أقل ثقة</span>' : '') + '</div>' : '',
     '</section>',
 
     '<section class="card board-card">',
