@@ -117,7 +117,7 @@ function render() {
   app.innerHTML = [
     '<header class="topbar">',
     '<div class="brand"><span class="mark">♞</span><span>مراجعة الشطرنج</span></div>',
-    '<div class="engine-chip ' + (engineKind ? 'on' : '') + '">' + (engineKind ? 'Stockfish 19' : 'المحرك خامل') + '</div>',
+    '<div class="engine-chip ' + (engineKind ? 'on' : '') + '">' + esc(engineChipLabel()) + '</div>',
     '</header>',
     state.engineLoad ? engineBar() : '',
     state.error ? errorCard() : '',
@@ -126,6 +126,13 @@ function render() {
   ].join('');
   window.scrollTo(0, 0);
   bind();
+}
+
+// Which build is actually running, in words the user can check.
+function engineChipLabel() {
+  if (!engineKind) return 'المحرك خامل';
+  const name = ((engine && engine.name) || 'Stockfish 19').replace(/\s+WASM$/i, '');
+  return name + ' · ' + (engineKind === 'full' ? 'كامل' : 'خفيف');
 }
 
 function errorCard() {
@@ -653,8 +660,8 @@ async function getEngine() {
       }
     }
   });
-  if (state.engineLoad) { state.engineLoad = null; render(); }
   engineKind = kind;
+  if (state.engineLoad) { state.engineLoad = null; render(); }
   return engine;
 }
 

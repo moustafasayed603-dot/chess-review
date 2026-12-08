@@ -102,6 +102,7 @@ export class Engine {
           if (this.onInfo) this.onInfo(parsed);
         }
       }
+      if (line.startsWith('id name ')) this.name = line.slice(8).trim();
       if (line.startsWith('bestmove')) {
         const p = this.pending;
         this.pending = null;

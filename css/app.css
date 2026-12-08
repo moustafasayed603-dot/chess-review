@@ -65,7 +65,7 @@ a { color: var(--accent); text-decoration: none; }
   padding: 3px 9px;
   border-radius: 999px;
   white-space: nowrap;
-  max-width: 46vw;
+  max-width: 52vw;
   overflow: hidden;
   text-overflow: ellipsis;
 }
