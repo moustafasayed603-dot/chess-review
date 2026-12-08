@@ -40,6 +40,7 @@ const state = {
   running: null,
   fullAvailable: null,
   engineLoad: null,
+  lastGame: null,
   cancel: false,
   engineStatus: '',
   error: '',
@@ -119,11 +120,23 @@ function render() {
     '<div class="engine-chip ' + (engineKind ? 'on' : '') + '">' + (engineKind ? 'Stockfish 19' : 'المحرك خامل') + '</div>',
     '</header>',
     state.engineLoad ? engineBar() : '',
+    state.error ? errorCard() : '',
     '<main class="main' + (state.engineLoad ? ' locked' : '') + '">' + body + '</main>',
     '<nav class="tabs">' + TABS.map((t) => '<a href="' + t.path + '" class="' + (tab === t.path ? 'active' : '') + '"><span class="ic">' + t.icon + '</span><span>' + t.label + '</span></a>').join('') + '</nav>',
   ].join('');
   window.scrollTo(0, 0);
   bind();
+}
+
+function errorCard() {
+  return [
+    '<section class="card engine-load" id="error-card">',
+    '<div class="card-head"><h2>محتاجين نحاول تاني</h2></div>',
+    '<p class="err">' + esc(state.error) + '</p>',
+    state.lastGame ? '<button class="btn primary small" id="retry">حاول تاني</button>' : '',
+    '<button class="btn ghost small" id="err-close">تم</button>',
+    '</section>',
+  ].join('');
 }
 
 function engineBar() {
@@ -543,6 +556,10 @@ function bind() {
   if (sync) sync.onclick = doSync;
   const cancel = document.getElementById('cancel');
   if (cancel) cancel.onclick = () => { state.cancel = true; };
+  const retry = document.getElementById('retry');
+  if (retry) retry.onclick = () => { const g = state.lastGame; state.error = ''; if (g) startReview(g); };
+  const errClose = document.getElementById('err-close');
+  if (errClose) errClose.onclick = () => { state.error = ''; render(); };
   const save = document.getElementById('save-settings');
   if (save) save.onclick = saveSettingsFromForm;
   const depth = document.getElementById('depth');
@@ -647,6 +664,7 @@ async function startReview(game) {
   state.cancel = false;
   const parsed = game.parsed;
   if (!parsed || !parsed.moves.length) { state.error = 'المباراة دي مفيهاش نقلات.'; render(); return; }
+  state.lastGame = game;
   state.running = { done: 0, total: parsed.moves.length + 1, label: 'بنجهّز المحرك…' };
   render();
   try {
@@ -674,7 +692,13 @@ async function startReview(game) {
     render();
   } catch (e) {
     state.running = null;
-    state.error = state.cancel ? 'تم الإلغاء.' : 'حصلت مشكلة أثناء التحليل: ' + e.message;
+    const raw = String(e && e.message ? e.message : e);
+    const net = /fetch|network|load failed|timeout|aborted/i.test(raw);
+    state.error = state.cancel
+      ? 'تم الإلغاء.'
+      : net
+        ? 'التحميل أو التحليل اتقطع في النص. اتأكد من الاتصال وجرّب تاني — التحميل بيكمّل من الأول، ومش بيتحسب عليك تاني بعد ما يخلص مرة.'
+        : 'حصلت مشكلة أثناء التحليل: ' + raw;
     render();
   }
 }
