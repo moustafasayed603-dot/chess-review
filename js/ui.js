@@ -39,6 +39,7 @@ const state = {
   myColor: null,
   running: null,
   fullAvailable: null,
+  engineLoad: null,
   cancel: false,
   engineStatus: '',
   error: '',
@@ -117,11 +118,25 @@ function render() {
     '<div class="brand"><span class="mark">♞</span><span>مراجعة الشطرنج</span></div>',
     '<div class="engine-chip ' + (engineKind ? 'on' : '') + '">' + (engineKind ? 'Stockfish 19' : 'المحرك خامل') + '</div>',
     '</header>',
-    '<main class="main">' + body + '</main>',
+    state.engineLoad ? engineBar() : '',
+    '<main class="main' + (state.engineLoad ? ' locked' : '') + '">' + body + '</main>',
     '<nav class="tabs">' + TABS.map((t) => '<a href="' + t.path + '" class="' + (tab === t.path ? 'active' : '') + '"><span class="ic">' + t.icon + '</span><span>' + t.label + '</span></a>').join('') + '</nav>',
   ].join('');
   window.scrollTo(0, 0);
   bind();
+}
+
+function engineBar() {
+  const l = state.engineLoad || { loaded: 0, total: 0 };
+  const pct = l.total ? Math.round((l.loaded / l.total) * 100) : 0;
+  const mb = (n) => Math.round((n || 0) / 1048576);
+  return [
+    '<section class="card engine-load" id="engine-load">',
+    '<div class="card-head"><h2>بنحمّل المحرك الكامل</h2><span class="count" id="el-count">' + mb(l.loaded) + ' / ' + mb(l.total) + ' م.ب</span></div>',
+    '<div class="bar"><i id="el-bar" style="width:' + pct + '%"></i></div>',
+    '<p class="note">التحميل ده بيحصل <b>مرة واحدة بس</b> (' + mb(l.total) + ' م.ب). بعد كده المحرك بيفضل محفوظ على تليفونك، والتحليل يبقى فوري من غير ما ينزل تاني.</p>',
+    '</section>',
+  ].join('');
 }
 
 function viewHome() {
@@ -611,8 +626,17 @@ async function getEngine() {
       state.engineStatus = 'بيحمّل المحرك ' + Math.round((p.loaded / (p.total || 1)) * 100) + '%';
       const chip = document.querySelector('.engine-chip');
       if (chip) chip.textContent = state.engineStatus;
+      if (kind === 'full' && p.total) {
+        if (!state.engineLoad) { state.engineLoad = { loaded: p.loaded, total: p.total }; render(); }
+        state.engineLoad = { loaded: p.loaded, total: p.total };
+        const bar = document.getElementById('el-bar');
+        const cnt = document.getElementById('el-count');
+        if (bar) bar.style.width = Math.round((p.loaded / p.total) * 100) + '%';
+        if (cnt) cnt.textContent = Math.round(p.loaded / 1048576) + ' / ' + Math.round(p.total / 1048576) + ' م.ب';
+      }
     }
   });
+  if (state.engineLoad) { state.engineLoad = null; render(); }
   engineKind = kind;
   return engine;
 }

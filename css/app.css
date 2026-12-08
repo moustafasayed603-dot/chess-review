@@ -344,3 +344,8 @@ a { color: var(--accent); text-decoration: none; }
   .mini-grid { grid-template-columns: repeat(3, 1fr); }
   .grade-grid { grid-template-columns: repeat(6, 1fr); }
 }
+
+.engine-load { border-color: #3c5a78; }
+.engine-load .bar { height: 8px; }
+.engine-load .note b { color: var(--ink, #e8eef5); }
+.main.locked .board-card, .main.locked .board-wrap { opacity: 0.4; pointer-events: none; filter: grayscale(0.25); }
