@@ -1,5 +1,5 @@
 // sw.js — offline shell for the review app.
-const CACHE = 'chess-review-v2';
+const CACHE = 'chess-review-v3';
 const SHELL = [
   './',
   'index.html',
@@ -42,14 +42,31 @@ self.addEventListener('fetch', (event) => {
   if (url.origin !== self.location.origin) return; // chess.com / lichess calls go straight to the network
   event.respondWith((async () => {
     const cache = await caches.open(CACHE);
+    // Pages: network first, so a new deploy is what the phone actually opens.
+    if (req.mode === 'navigate') {
+      try {
+        const res = await fetch(req);
+        if (res && res.ok && res.type === 'basic') cache.put(req, res.clone()).catch(() => {});
+        return res;
+      } catch (e) {
+        const hit = await cache.match(req, { ignoreSearch: true }) || await cache.match('./', { ignoreSearch: true });
+        return hit || Response.error();
+      }
+    }
+    // Static files: answer from cache, refresh in the background.
     const hit = await cache.match(req, { ignoreSearch: true });
-    if (hit) return hit;
+    if (hit) {
+      fetch(req).then((res) => {
+        if (res && res.ok && res.type === 'basic') cache.put(req, res.clone()).catch(() => {});
+      }).catch(() => {});
+      return hit;
+    }
     try {
       const res = await fetch(req);
       if (res && res.ok && res.type === 'basic') cache.put(req, res.clone()).catch(() => {});
       return res;
     } catch (e) {
-      return hit || Response.error();
+      return Response.error();
     }
   })());
 });

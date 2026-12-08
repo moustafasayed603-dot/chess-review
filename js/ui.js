@@ -168,7 +168,8 @@ function viewHome() {
   const accHtml = accounts.map((a) => '<div class="acct"><span class="dot ' + (a.value ? 'ok' : '') + '"></span>' + a.label + ': ' + (a.value ? esc(a.value) : '<a href="#/settings">أضف اسمك</a>') + '</div>').join('');
   const games = state.games;
   const list = games.length
-    ? '<ul class="games">' + games.slice(0, 20).map(gameRow).join('') + '</ul>'
+    ? '<div class="games-scroll" id="games-scroll"><ul class="games">' + games.slice(0, 20).map(gameRow).join('') + '</ul></div>' +
+      (games.length > 6 ? '<p class="scroll-hint">اسحب القائمة نفسها لعرض باقي المباريات</p>' : '')
     : '<p class="empty">' + (state.syncing ? 'بجيب مبارياتك…' : (me().length ? 'مفيش مباريات ظاهرة. اضغط «مزامنة».' : 'أضف اسمك على chess.com أو Lichess من الإعدادات، وهتلاقي مبارياتك هنا.')) + '</p>';
 
   return [
@@ -211,11 +212,12 @@ function gameRow(g) {
   const oppElo = isMe(g.white) ? g.blackElo : g.whiteElo;
   const mine = isMe(g.white) || isMe(g.black);
   const acc = g.reviewed && g.accuracy ? '<span class="acc">' + Math.round(g.accuracy) + '%</span>' : '';
+  const name = mine ? 'ضد ' + opponent : g.white + ' ضد ' + g.black;
   return [
-    '<li class="game" data-id="' + esc(g.id) + '">',
+    '<li class="game" data-id="' + esc(g.id) + '" role="button" tabindex="0">',
     '<span class="res ' + res.key + '">' + res.label + '</span>',
     '<span class="g-main">',
-    '<span class="g-opp">' + (mine ? 'ضد ' + esc(opponent) : esc(g.white) + ' ضد ' + esc(g.black)) + (oppElo && oppElo !== '?' ? ' <b>' + esc(oppElo) + '</b>' : '') + '</span>',
+    '<span class="g-opp"><span class="nm">' + esc(name) + '</span>' + (oppElo && oppElo !== '?' ? '<b>' + esc(oppElo) + '</b>' : '') + '</span>',
     '<span class="g-meta">' + esc(fmtDate(g.date)) + (g.timeControl ? ' · ' + esc(fmtTimeControl(g.timeControl)) : '') + ' · ' + g.moves + ' نقلة</span>',
     '</span>',
     '<span class="g-side">' + acc + '<span class="go">' + (g.reviewed ? 'افتح' : 'راجع') + ' ›</span></span>',
@@ -592,6 +594,9 @@ function bind() {
   };
   app.querySelectorAll('.game').forEach((li) => {
     li.onclick = () => openGame(li.dataset.id);
+    li.onkeydown = (e) => {
+      if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openGame(li.dataset.id); }
+    };
   });
   app.querySelectorAll('[data-nav]').forEach((b) => {
     b.onclick = () => {
