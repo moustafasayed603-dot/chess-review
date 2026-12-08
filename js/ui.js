@@ -375,8 +375,9 @@ function movesList(review, currentPly) {
     const on = (w && currentPly === w.ply + 1) || (b && currentPly === b.ply + 1);
     rows.push('<div class="mv-row' + (on ? ' on' : '') + '"><span class="mv-no">' + (i / 2 + 1) + '</span>' + cell(w) + cell(b) + '</div>');
   }
+  const pending = { brilliant: 1, great: 1, only: 1 };
   const legend = GRADE_ORDER
-    .map((g) => '<span><i style="background:' + GRADE_COLOR[g] + '"></i>' + GRADE_LABEL[g] + '</span>').join('');
+    .map((g) => '<span><i style="background:' + GRADE_COLOR[g] + '"></i>' + GRADE_LABEL[g] + (pending[g] ? ' <em>قريبًا</em>' : '') + '</span>').join('');
   return [
     '<div class="mv-legend">' + legend + '</div>',
     '<p class="note">التصنيف محسوب على جهازك من تقييم المحرك، وقد يختلف عن chess.com في بعض النقلات.</p>',
