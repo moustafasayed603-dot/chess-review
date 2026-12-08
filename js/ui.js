@@ -122,6 +122,7 @@ function render() {
     state.engineLoad ? engineBar() : '',
     state.engineNote ? '<p class="engine-note">' + esc(state.engineNote) + '</p>' : '',
     state.error ? errorCard() : '',
+    state.running ? runningCard() : '',
     '<main class="main' + (state.engineLoad ? ' locked' : '') + '">' + body + '</main>',
     '<nav class="tabs">' + TABS.map((t) => '<a href="' + t.path + '" class="' + (tab === t.path ? 'active' : '') + '"><span class="ic">' + t.icon + '</span><span>' + t.label + '</span></a>').join('') + '</nav>',
   ].join('');
@@ -185,7 +186,6 @@ function viewHome() {
     state.syncError ? '<p class="err">' + esc(state.syncError) + '</p>' : '',
     state.syncNote ? '<p class="note">' + esc(state.syncNote) + '</p>' : '',
     '</section>',
-    state.running ? runningCard() : '',
     '<section class="card">',
     '<div class="card-head"><h2>المباريات</h2><span class="count">' + games.length + '</span></div>',
     list,
@@ -194,16 +194,31 @@ function viewHome() {
   ].join('');
 }
 
+function gameTitle(g) {
+  if (!g) return '';
+  const h = (g.parsed && g.parsed.headers) || {};
+  const w = g.white || h.White || '';
+  const b = g.black || h.Black || '';
+  const d = g.date || h.Date || h.UTCDate || '';
+  return [w && b ? w + ' ضد ' + b : '', d].filter(Boolean).join(' · ');
+}
+
+// Tapping a game must visibly do something: the review runs behind this overlay.
 function runningCard() {
   const r = state.running;
   const pct = r.total ? Math.round((r.done / r.total) * 100) : 0;
+  const name = gameTitle(state.lastGame);
   return [
+    '<div class="running-overlay">',
     '<section class="card running">',
-    '<div class="card-head"><h2>بيحلّل المباراة</h2><span class="count">' + r.done + '/' + r.total + '</span></div>',
+    '<div class="card-head"><h2>بنراجع المباراة</h2><span class="count">' + r.done + '/' + r.total + '</span></div>',
+    name ? '<p class="run-game">' + esc(name) + '</p>' : '',
     '<div class="bar"><i style="width:' + pct + '%"></i></div>',
     '<p class="note">' + esc(r.label || '') + '</p>',
+    (engineKind || state.settings.engine !== 'full') ? '' : '<p class="note">أول مرة بيحمّل المحرك الكامل — مرة واحدة بس وبعد كده بيتحفظ على تليفونك.</p>',
     '<button class="btn ghost small" id="cancel">إلغاء</button>',
     '</section>',
+    '</div>',
   ].join('');
 }
 
