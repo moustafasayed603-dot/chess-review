@@ -102,8 +102,11 @@ function resultFor(g) {
 
 // ---------- rendering ----------
 
+let renderedRoute = null;
+
 function render() {
   const route = state.route;
+  const keepScroll = renderedRoute === route ? window.scrollY : 0;
   let body = '';
   if (route.startsWith('#/game/')) body = viewGame(route.slice(7));
   else if (route === '#/pgn') body = viewPgn();
@@ -126,7 +129,8 @@ function render() {
     '<main class="main' + (state.engineLoad ? ' locked' : '') + '">' + body + '</main>',
     '<nav class="tabs">' + TABS.map((t) => '<a href="' + t.path + '" class="' + (tab === t.path ? 'active' : '') + '"><span class="ic">' + t.icon + '</span><span>' + t.label + '</span></a>').join('') + '</nav>',
   ].join('');
-  window.scrollTo(0, 0);
+  window.scrollTo(0, keepScroll);
+  renderedRoute = route;
   bind();
 }
 
@@ -395,7 +399,9 @@ function accuracyBlock(review, color) {
 }
 
 function viewGame(id) {
-  const review = state.review || getReview(id);
+  const stored = getReview(id);
+  const review = (state.review && state.review.id === id) ? state.review : stored;
+  if (review && state.review !== review) state.review = review;
   if (!review) {
     return '<section class="card"><h1>المباراة مش موجودة</h1><p class="sub">يمكن اتمسحت من الذاكرة. <a href="#/">ارجع للرئيسية</a></p></section>';
   }
@@ -510,7 +516,7 @@ function viewEndgames() {
   return [
     '<section class="card">',
     '<h1>النهايات</h1>',
-    '<p class="sub">دقتك بعد ما القطع تقل. ' + withEg.length + ' من ' + reviews.length + ' مباراة وصلت لنهاية.</p>',
+    '<p class="sub">دقتك بعد ما القطع تقل. النهاية بتبدأ من أول لحظة تقل فيها قطع الشطرنج (غير البيادق) عن 24 نقطة للطرفين. ' + withEg.length + ' من ' + reviews.length + ' مباراة وصلت لنهاية.</p>',
     avg !== null ? '<div class="level"><span>متوسط دقتك في النهايات</span><b>' + avg + '%</b></div>' : '',
     mine.length ? '<ul class="eg-list">' + mine.slice(0, 12).map((x) => '<li><a href="#/game/' + esc(x.r.id) + '">' + esc(isMe(x.r.white) ? x.r.black : x.r.white) + ' · ' + esc(x.r.result) + '</a><span>' + x.s.accuracy + '% · ' + x.s.blunders + ' خطأ فادح</span></li>').join('') + '</ul>' : '<p class="empty">لسه مفيش مباريات وصلت لنهاية.</p>',
     worst.length ? '<div class="fix"><b>أضعف نهاية ليك</b><p>' + esc(worst[0].r.opening ? worst[0].r.opening.name : '') + ' — دقة ' + worst[0].s.accuracy + '% وفيه ' + worst[0].s.blunders + ' خطأ فادح. ' + (worst[0].s.worst ? 'أكبر خسارة في النقلة ' + (Math.floor(worst[0].s.worst.ply / 2) + 1) + ' (' + worst[0].s.worst.san + ' بدل ' + (worst[0].s.worst.bestSan || '؟') + ').' : '') + '</p></div>' : '',
@@ -629,8 +635,10 @@ function bind() {
   app.querySelectorAll('[data-nav]').forEach((b) => {
     b.onclick = () => {
       const n = +b.dataset.nav;
-      if (!state.review) return;
-      const max = state.review.moves.length;
+      const rv = state.review || (state.route.startsWith('#/game/') ? getReview(state.route.slice(7)) : null);
+      if (!rv) return;
+      if (state.review !== rv) state.review = rv;
+      const max = rv.moves.length;
       state.ply = n === 0 ? 0 : n === 99 ? max : Math.max(0, Math.min(max, state.ply + n));
       render();
     };
