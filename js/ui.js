@@ -516,7 +516,7 @@ function viewEndgames() {
   return [
     '<section class="card">',
     '<h1>النهايات</h1>',
-    '<p class="sub">دقتك بعد ما القطع تقل. النهاية بتبدأ من أول لحظة تقل فيها قطع الشطرنج (غير البيادق) عن 24 نقطة للطرفين. ' + withEg.length + ' من ' + reviews.length + ' مباراة وصلت لنهاية.</p>',
+    '<p class="sub">دقتك بعد ما القطع تقل. ' + withEg.length + ' من ' + reviews.length + ' مباراة وصلت لنهاية.</p>',
     avg !== null ? '<div class="level"><span>متوسط دقتك في النهايات</span><b>' + avg + '%</b></div>' : '',
     mine.length ? '<ul class="eg-list">' + mine.slice(0, 12).map((x) => '<li><a href="#/game/' + esc(x.r.id) + '">' + esc(isMe(x.r.white) ? x.r.black : x.r.white) + ' · ' + esc(x.r.result) + '</a><span>' + x.s.accuracy + '% · ' + x.s.blunders + ' خطأ فادح</span></li>').join('') + '</ul>' : '<p class="empty">لسه مفيش مباريات وصلت لنهاية.</p>',
     worst.length ? '<div class="fix"><b>أضعف نهاية ليك</b><p>' + esc(worst[0].r.opening ? worst[0].r.opening.name : '') + ' — دقة ' + worst[0].s.accuracy + '% وفيه ' + worst[0].s.blunders + ' خطأ فادح. ' + (worst[0].s.worst ? 'أكبر خسارة في النقلة ' + (Math.floor(worst[0].s.worst.ply / 2) + 1) + ' (' + worst[0].s.worst.san + ' بدل ' + (worst[0].s.worst.bestSan || '؟') + ').' : '') + '</p></div>' : '',

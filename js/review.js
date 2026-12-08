@@ -63,9 +63,7 @@ export function materialCount(fen) {
 
 function phaseFor(fen, ply) {
   const { nonPawn } = materialCount(fen);
-  // 24 points of non-pawn material left between both sides is a real endgame
-  // (e.g. rook + rook + minor each). The old 13 only caught bare-king endings.
-  if (nonPawn <= 24) return 'endgame';
+  if (nonPawn <= 13) return 'endgame';
   if (ply < 20) return 'opening';
   return 'middlegame';
 }
