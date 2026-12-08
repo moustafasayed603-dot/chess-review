@@ -1,5 +1,5 @@
 // sw.js — offline shell for the review app.
-const CACHE = 'chess-review-v5';
+const CACHE = 'chess-review-v6';
 const SHELL = [
   './',
   'index.html',

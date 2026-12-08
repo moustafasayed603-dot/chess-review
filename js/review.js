@@ -2,22 +2,57 @@
 import { parseFen, toFen, legalMoves, uciToMove, moveToSan } from './chess.js';
 
 export const GRADE_LABEL = {
+  brilliant: 'نقلة عبقرية',
+  great: 'نقلة رائعة',
+  only: 'النقلة الوحيدة',
+  book: 'من الكتاب',
   best: 'أفضل نقلة',
   excellent: 'ممتاز',
   good: 'جيد',
+  miss: 'فرصة ضائعة',
   inaccuracy: 'عدم دقة',
   mistake: 'خطأ',
   blunder: 'خطأ فادح',
 };
 
+export const GRADE_ORDER = ['brilliant', 'great', 'only', 'book', 'best', 'excellent', 'good', 'miss', 'inaccuracy', 'mistake', 'blunder'];
+
 export const GRADE_COLOR = {
+  brilliant: '#1fc7d4',
+  great: '#6f9fd8',
+  only: '#b39ddb',
+  book: '#c9a06a',
   best: '#4ea8ff',
   excellent: '#2ecc9b',
   good: '#8bc34a',
+  miss: '#e0567a',
   inaccuracy: '#e8c547',
   mistake: '#ef8b3c',
   blunder: '#e0524a',
 };
+
+// Opening book: position (first four FEN fields) -> moves that are theory there.
+// Built from the CC0 Lichess chess-openings set (3.8k lines, to move 10).
+let BOOK = null;
+let bookPromise = null;
+
+export function loadBook() {
+  if (BOOK) return Promise.resolve(BOOK);
+  if (!bookPromise) {
+    let url = 'data/book.json';
+    try { url = new URL('data/book.json', document.baseURI).href; } catch (e) { /* node */ }
+    bookPromise = fetch(url).then((r) => (r.ok ? r.json() : {})).then((o) => { BOOK = o || {}; return BOOK; })
+      .catch(() => { BOOK = {}; return BOOK; });
+  }
+  return bookPromise;
+}
+
+export function bookHas(fenBefore, uci) {
+  if (!BOOK || !uci) return false;
+  const key = String(fenBefore || '').split(' ').slice(0, 4).join(' ');
+  const v = BOOK[key];
+  return !!v && (' ' + v + ' ').indexOf(' ' + uci + ' ') >= 0;
+}
 
 const PIECE_VALUE = { p: 1, n: 3, b: 3, r: 5, q: 9, k: 0 };
 
@@ -82,10 +117,28 @@ function evalToCp(ev, turn) {
 }
 
 function gradeFor(loss, isBest, evalBeforeMover) {
+  return classifyMove({ loss, isBest, evalBeforeMover });
+}
+
+/**
+ * Our own move classification. Brilliant / Great / Only Move are not produced yet:
+ * they need the engine's second-best line (MultiPV 2), which the analyzer does not
+ * request. Book and Miss are computed here.
+ */
+export function classifyMove(o) {
+  const loss = o.loss || 0;
   // Lenient inside already-decided positions so a lost game does not fill with fake blunders.
-  const decided = Math.abs(evalBeforeMover) > 700;
-  if (isBest) return 'best';
-  if (loss <= 10) return 'excellent';
+  const decided = Math.abs(o.evalBeforeMover || 0) > 700;
+  const mateBefore = o.mateBefore === undefined || o.mateBefore === null ? null : o.mateBefore;
+  const mateAfter = o.mateAfter === undefined || o.mateAfter === null ? null : o.mateAfter;
+  const hadMate = mateBefore !== null && mateBefore > 0;
+  const keptMate = mateAfter !== null && mateAfter > 0;
+  if (o.bookMove && loss <= 40 && !(hadMate && !keptMate)) return 'book';
+  // Had a forced mate, no longer has one: a missed win, not just a bad move.
+  if (hadMate && !keptMate && loss >= 50) return 'miss';
+  // Clearly winning, and the move keeps an edge but throws the win away.
+  if (o.winBefore >= 80 && o.winAfter >= 50 && o.winAfter <= 72 && loss >= 80 && !decided) return 'miss';
+  if (o.isBest) return 'best';
   if (loss <= 25) return 'excellent';
   if (loss <= 60) return 'good';
   if (loss <= 120) return decided && loss <= 200 ? 'good' : 'inaccuracy';
@@ -132,6 +185,7 @@ export function openingFamily(name) {
  */
 export async function reviewGame(game, engine, opts = {}, hooks = {}) {
   const depth = opts.depth || 12;
+  await loadBook();
   const positions = game.moves.map((m) => m.fenBefore);
   positions.push(game.finalFen || game.moves[game.moves.length - 1].fenAfter);
   const evals = [];
@@ -153,9 +207,14 @@ export async function reviewGame(game, engine, opts = {}, hooks = {}) {
     const afterCp = clampCp(after.cp * sign);
     const loss = Math.max(0, Math.round(beforeCp - afterCp));
     const isBest = before.raw && before.raw.best && before.raw.best === m.uci;
-    const grade = gradeFor(loss, isBest, beforeCp);
     const winBefore = winPercent(beforeCp);
     const winAfter = winPercent(afterCp);
+    const bookMove = bookHas(m.fenBefore, m.uci);
+    const grade = classifyMove({
+      loss, isBest, evalBeforeMover: beforeCp, winBefore, winAfter, bookMove,
+      mateBefore: before.mate === null || before.mate === undefined ? null : before.mate * sign,
+      mateAfter: after.mate === null || after.mate === undefined ? null : after.mate * sign,
+    });
     const accuracy = accuracyFromDrop(winBefore, winAfter);
     const phase = phaseFor(m.fenBefore, i);
     // best move in this position, in SAN
@@ -168,7 +227,7 @@ export async function reviewGame(game, engine, opts = {}, hooks = {}) {
     return {
       ply: i, san: m.san, uci: m.uci, color: mover, phase,
       evalWhite: before.cp, evalAfterWhite: after.cp, mate: before.mate, mateAfter: after.mate,
-      loss, grade, accuracy,
+      loss, grade, accuracy, book: bookMove,
       bestUci: before.raw ? before.raw.best : null, bestSan,
       clock: m.clock === undefined ? null : m.clock,
       depth: before.raw ? before.raw.depth : depth,
@@ -179,7 +238,8 @@ export async function reviewGame(game, engine, opts = {}, hooks = {}) {
   const summary = (color) => {
     const own = moves.filter((m) => m.color === color);
     if (!own.length) return null;
-    const counts = { best: 0, excellent: 0, good: 0, inaccuracy: 0, mistake: 0, blunder: 0 };
+    const counts = {};
+    for (const k of Object.keys(GRADE_LABEL)) counts[k] = 0;
     let lossSum = 0, accSum = 0;
     for (const m of own) { counts[m.grade]++; lossSum += m.loss; accSum += m.accuracy; }
     const acpl = Math.round(lossSum / own.length);

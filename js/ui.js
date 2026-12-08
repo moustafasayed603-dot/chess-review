@@ -1,7 +1,7 @@
 // ui.js — Arabic, mobile-first interface for the review app.
 import { parseFen, legalMoves, moveToSan } from './chess.js';
 import { Engine, fullEngineAvailable } from './engine.js';
-import { reviewGame, buildReport, GRADE_LABEL, GRADE_COLOR, ratingFromAccuracy } from './review.js';
+import { reviewGame, buildReport, GRADE_LABEL, GRADE_COLOR, GRADE_ORDER, ratingFromAccuracy } from './review.js';
 import { fetchChessComGames, fetchLichessGames, gamesFromPgnText, checkChessCom, checkLichess } from './api.js';
 import { loadSettings, saveSettings, listReviews, getReview, putReview, removeReview, clearAllReviews, storageSize, mergeGameLists } from './store.js';
 
@@ -367,7 +367,7 @@ function movesList(review, currentPly) {
     const cell = (m) => {
       if (!m) return '<span class="mv-cell empty"></span>';
       const active = currentPly === m.ply + 1 ? ' active' : '';
-      const lossTag = (m.grade === 'mistake' || m.grade === 'blunder') && m.loss
+      const lossTag = (m.grade === 'mistake' || m.grade === 'blunder' || m.grade === 'miss') && m.loss
         ? '<span class="loss" style="color:' + GRADE_COLOR[m.grade] + '">\u2212' + m.loss + '</span>' : '';
       return '<span class="mv-cell' + active + '" data-ply="' + (m.ply + 1) + '" role="button" tabindex="0">' +
         '<i style="background:' + GRADE_COLOR[m.grade] + '"></i><span class="san">' + esc(m.san) + '</span>' + lossTag + '</span>';
@@ -375,10 +375,11 @@ function movesList(review, currentPly) {
     const on = (w && currentPly === w.ply + 1) || (b && currentPly === b.ply + 1);
     rows.push('<div class="mv-row' + (on ? ' on' : '') + '"><span class="mv-no">' + (i / 2 + 1) + '</span>' + cell(w) + cell(b) + '</div>');
   }
-  const legend = ['best', 'excellent', 'good', 'inaccuracy', 'mistake', 'blunder']
+  const legend = GRADE_ORDER
     .map((g) => '<span><i style="background:' + GRADE_COLOR[g] + '"></i>' + GRADE_LABEL[g] + '</span>').join('');
   return [
     '<div class="mv-legend">' + legend + '</div>',
+    '<p class="note">التصنيف محسوب على جهازك من تقييم المحرك، وقد يختلف عن chess.com في بعض النقلات.</p>',
     '<div class="moves" id="moves">',
     '<div class="mv-head"><span>#</span><span>الأبيض</span><span>الأسود</span></div>',
     rows.join(''),
@@ -451,7 +452,7 @@ function viewGame(id) {
       '<section class="card">',
       '<div class="card-head"><h2>ملخص نقلاتك</h2><span class="count">' + mySummary.moves + ' نقلة</span></div>',
       '<div class="grade-grid">',
-      ['best', 'excellent', 'good', 'inaccuracy', 'mistake', 'blunder'].map((g) => '<div class="grade-cell"><i style="background:' + GRADE_COLOR[g] + '"></i><b>' + counts[g] + '</b><span>' + GRADE_LABEL[g] + '</span></div>').join(''),
+      GRADE_ORDER.filter((g) => counts[g]).map((g) => '<div class="grade-cell"><i style="background:' + GRADE_COLOR[g] + '"></i><b>' + counts[g] + '</b><span>' + GRADE_LABEL[g] + '</span></div>').join(''),
       '</div>',
       phaseBars(mySummary.byPhase),
       '</section>',
