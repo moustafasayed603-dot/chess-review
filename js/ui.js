@@ -120,6 +120,7 @@ function render() {
     '<div class="engine-chip ' + (engineKind ? 'on' : '') + '">' + esc(engineChipLabel()) + '</div>',
     '</header>',
     state.engineLoad ? engineBar() : '',
+    state.engineNote ? '<p class="engine-note">' + esc(state.engineNote) + '</p>' : '',
     state.error ? errorCard() : '',
     '<main class="main' + (state.engineLoad ? ' locked' : '') + '">' + body + '</main>',
     '<nav class="tabs">' + TABS.map((t) => '<a href="' + t.path + '" class="' + (tab === t.path ? 'active' : '') + '"><span class="ic">' + t.icon + '</span><span>' + t.label + '</span></a>').join('') + '</nav>',
@@ -325,7 +326,7 @@ function moveDetail(review, ply) {
     '</div>',
     '<div class="d-rows">',
     '<div><span>خسارة التقييم</span><b>' + m.loss + ' سنتي</b></div>',
-    '<div><span>التقييم بعد النقلة</span><b>' + evalText(m.evalAfterWhite, m.mateAfter) + '</b></div>',
+    '<div><span>التقييم بعد النقلة</span><b dir="ltr">' + evalText(m.evalAfterWhite, m.mateAfter) + '</b></div>',
     m.bestSan && m.bestSan !== m.san ? '<div class="best"><span>أحسن نقلة كانت</span><b>' + esc(m.bestSan) + '</b></div>' : '<div class="best ok"><span>اختيار</span><b>أحسن نقلة</b></div>',
     m.clock !== null && m.clock !== undefined ? '<div><span>الوقت المتبقي</span><b>' + fmtClock(m.clock) + '</b></div>' : '',
     '</div>',
@@ -347,11 +348,23 @@ function movesList(review, currentPly) {
     const cell = (m) => {
       if (!m) return '<span class="mv-cell empty"></span>';
       const active = currentPly === m.ply + 1 ? ' active' : '';
-      return '<span class="mv-cell' + active + '" data-ply="' + (m.ply + 1) + '"><i style="background:' + GRADE_COLOR[m.grade] + '"></i>' + esc(m.san) + '</span>';
+      const lossTag = (m.grade === 'mistake' || m.grade === 'blunder') && m.loss
+        ? '<span class="loss" style="color:' + GRADE_COLOR[m.grade] + '">\u2212' + m.loss + '</span>' : '';
+      return '<span class="mv-cell' + active + '" data-ply="' + (m.ply + 1) + '" role="button" tabindex="0">' +
+        '<i style="background:' + GRADE_COLOR[m.grade] + '"></i><span class="san">' + esc(m.san) + '</span>' + lossTag + '</span>';
     };
-    rows.push('<div class="mv-row"><span class="mv-no">' + (i / 2 + 1) + '.</span>' + cell(w) + cell(b) + '</div>');
+    const on = (w && currentPly === w.ply + 1) || (b && currentPly === b.ply + 1);
+    rows.push('<div class="mv-row' + (on ? ' on' : '') + '"><span class="mv-no">' + (i / 2 + 1) + '</span>' + cell(w) + cell(b) + '</div>');
   }
-  return '<div class="moves">' + rows.join('') + '</div>';
+  const legend = ['best', 'excellent', 'good', 'inaccuracy', 'mistake', 'blunder']
+    .map((g) => '<span><i style="background:' + GRADE_COLOR[g] + '"></i>' + GRADE_LABEL[g] + '</span>').join('');
+  return [
+    '<div class="mv-legend">' + legend + '</div>',
+    '<div class="moves" id="moves">',
+    '<div class="mv-head"><span>#</span><span>الأبيض</span><span>الأسود</span></div>',
+    rows.join(''),
+    '</div>',
+  ].join('');
 }
 
 function accuracyBlock(review, color) {
@@ -400,12 +413,17 @@ function viewGame(id) {
     '<div class="nav-row">',
     '<button class="btn icon" data-nav="0">⏮</button>',
     '<button class="btn icon" data-nav="-1">‹</button>',
-    '<span class="ply-num">' + (state.ply === 0 ? 'البداية' : 'نقلة ' + Math.floor((state.ply - 1) / 2) + (state.ply % 2 ? ' أبيض' : ' أسود')) + '</span>',
+    '<span class="ply-num">' + (state.ply === 0 ? 'البداية' : 'نقلة ' + Math.ceil(state.ply / 2) + (state.ply % 2 ? ' أبيض' : ' أسود')) + '</span>',
     '<button class="btn icon" data-nav="1">›</button>',
     '<button class="btn icon" data-nav="99">⏭</button>',
     '</div>',
     evalGraph(review, state.ply),
     moveDetail(review, state.ply),
+    '</section>',
+
+    '<section class="card">',
+    '<div class="card-head"><h2>النقلات</h2><span class="count">' + review.moves.length + '</span></div>',
+    movesList(review, state.ply),
     '</section>',
 
     counts ? [
@@ -417,11 +435,6 @@ function viewGame(id) {
       phaseBars(mySummary.byPhase),
       '</section>',
     ].join('') : '',
-
-    '<section class="card">',
-    '<div class="card-head"><h2>النقلات</h2><span class="count">' + review.moves.length + '</span></div>',
-    movesList(review, state.ply),
-    '</section>',
   ].join('');
 }
 
@@ -608,8 +621,19 @@ function bind() {
     };
   });
   app.querySelectorAll('.mv-cell[data-ply]').forEach((c) => {
-    c.onclick = () => { state.ply = +c.dataset.ply; render(); };
+    const jump = () => { state.ply = +c.dataset.ply; render(); };
+    c.onclick = jump;
+    c.onkeydown = (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); jump(); } };
   });
+  const mvBox = document.getElementById('moves');
+  const mvOn = app.querySelector('.mv-row.on');
+  if (mvBox && mvOn) {
+    const top = mvOn.offsetTop;
+    const bottom = top + mvOn.offsetHeight;
+    if (top < mvBox.scrollTop + 30 || bottom > mvBox.scrollTop + mvBox.clientHeight) {
+      mvBox.scrollTop = Math.max(0, top - mvBox.clientHeight / 2 + mvOn.offsetHeight / 2);
+    }
+  }
 }
 
 async function doSync() {
@@ -642,15 +666,8 @@ async function doSync() {
   }
 }
 
-async function getEngine() {
-  let kind = state.settings.engine;
-  if (kind === 'full' && state.fullAvailable === false) kind = 'lite';
-  if (engine && engineKind === kind) return engine;
-  if (engine) { engine.destroy(); engine = null; }
-  state.engineStatus = kind === 'full' ? 'بيحمّل المحرك الكامل…' : 'بيحمّل المحرك…';
-  render();
-  engine = new Engine();
-  await engine.start(kind, (p) => {
+function engineProgress(kind) {
+  return (p) => {
     if (p && p.phase === 'wasm') {
       state.engineStatus = 'بيحمّل المحرك ' + Math.round((p.loaded / (p.total || 1)) * 100) + '%';
       const chip = document.querySelector('.engine-chip');
@@ -664,7 +681,37 @@ async function getEngine() {
         if (cnt) cnt.textContent = Math.round(p.loaded / 1048576) + ' / ' + Math.round(p.total / 1048576) + ' م.ب';
       }
     }
-  });
+  };
+}
+
+async function getEngine() {
+  let kind = state.settings.engine;
+  if (kind === 'full' && state.fullAvailable === false) kind = 'lite';
+  if (engine && engineKind === kind) return engine;
+  if (engine) { engine.destroy(); engine = null; }
+  const boot = async (k) => {
+    state.engineStatus = k === 'full' ? 'بيحمّل المحرك الكامل…' : 'بيحمّل المحرك…';
+    render();
+    const e = new Engine();
+    try {
+      await e.start(k, engineProgress(k));
+    } catch (err) {
+      try { e.destroy(); } catch (e2) {}
+      throw err;
+    }
+    return e;
+  };
+  try {
+    engine = await boot(kind);
+  } catch (err) {
+    if (kind !== 'full') { state.engineLoad = null; throw err; }
+    // The 99 MB net needs a lot of phone memory; fall back to the bundled build and say so.
+    engine = null;
+    state.engineLoad = null;
+    state.engineNote = 'المحرك الكامل مقدرش يشتغل على الجهاز ده، فبنراجع بالمحرك الخفيف.';
+    engine = await boot('lite');
+    kind = 'lite';
+  }
   engineKind = kind;
   if (state.engineLoad) { state.engineLoad = null; render(); }
   return engine;

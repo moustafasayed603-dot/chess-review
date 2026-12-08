@@ -1,5 +1,5 @@
 // sw.js — offline shell for the review app.
-const CACHE = 'chess-review-v3';
+const CACHE = 'chess-review-v4';
 const SHELL = [
   './',
   'index.html',
@@ -53,12 +53,15 @@ self.addEventListener('fetch', (event) => {
         return hit || Response.error();
       }
     }
-    // Static files: answer from cache, refresh in the background.
+    // Static files: answer from cache. Small files refresh in the background; the engine
+    // binaries (up to 95 MB) are never re-fetched behind the user's back.
     const hit = await cache.match(req, { ignoreSearch: true });
     if (hit) {
-      fetch(req).then((res) => {
-        if (res && res.ok && res.type === 'basic') cache.put(req, res.clone()).catch(() => {});
-      }).catch(() => {});
+      if (!url.pathname.includes('/engine/')) {
+        fetch(req).then((res) => {
+          if (res && res.ok && res.type === 'basic') cache.put(req, res.clone()).catch(() => {});
+        }).catch(() => {});
+      }
       return hit;
     }
     try {
