@@ -4,9 +4,9 @@ const R = 'cr.review.';
 const IDX = 'cr.index.v1';
 
 const DEFAULTS = {
-  chesscom: '',
-  lichess: '',
-  endgameai: '',
+  chesscom: 'BlackAngel603',
+  lichess: 'BlackAngel603',
+  endgameai: 'BlackAngel',
   engine: 'lite',
   depth: 12,
   autoReview: true,

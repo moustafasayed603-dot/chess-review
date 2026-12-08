@@ -7,12 +7,32 @@ const LITE_JS = 'engine/stockfish-19-lite-single.js';
 const FULL_JS = 'engine/full/stockfish-19-single.js';
 const FULL_WASM = 'engine/full/stockfish-19-single.wasm';
 
+// The full net is ~99 MB, so it is not bundled in the default deployment (static hosts
+// cap browser uploads far below that). Ask whether the files are really there before
+// offering the choice.
+export async function fullEngineAvailable() {
+  try {
+    const js = await fetch(FULL_JS, { method: 'HEAD' });
+    if (!js.ok) return false;
+    const wasm = await fetch(FULL_WASM, { method: 'HEAD' });
+    if (!wasm.ok) return false;
+    const len = Number(wasm.headers.get('content-length') || 0);
+    return !len || len > 50e6;
+  } catch (e) {
+    return false;
+  }
+}
+
 const BLOB_BOOT = `
 let wasmUrl = null;
+let ready = false;
+const queue = [];
 const origFetch = self.fetch.bind(self);
+// The engine resolves its .wasm against this worker's own URL, which is a blob: URL,
+// so the path it builds is unusable. This worker exists only to run the engine, so any
+// fetch it makes is answered with the wasm bytes we already hold in memory.
 self.fetch = function (input, init) {
-  const u = typeof input === 'string' ? input : (input && input.url) || '';
-  if (/\\.wasm(\\?|$)/.test(u) && wasmUrl) return origFetch(wasmUrl, init);
+  if (wasmUrl) return origFetch(wasmUrl, init);
   return origFetch(input, init);
 };
 self.addEventListener('message', function (ev) {
@@ -20,7 +40,14 @@ self.addEventListener('message', function (ev) {
   if (d && d.type === 'sf-wasm') {
     wasmUrl = URL.createObjectURL(new Blob([d.bytes], { type: 'application/wasm' }));
     importScripts(d.engineUrl);
+    ready = true;
+    while (queue.length) {
+      const cmd = queue.shift();
+      if (typeof self.onmessage === 'function') self.onmessage({ data: cmd });
+    }
+    return;
   }
+  if (!ready) queue.push(d);
 });
 `;
 

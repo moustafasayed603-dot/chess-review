@@ -1,6 +1,6 @@
 // ui.js — Arabic, mobile-first interface for the review app.
 import { parseFen, legalMoves, moveToSan } from './chess.js';
-import { Engine } from './engine.js';
+import { Engine, fullEngineAvailable } from './engine.js';
 import { reviewGame, buildReport, GRADE_LABEL, GRADE_COLOR, ratingFromAccuracy } from './review.js';
 import { fetchChessComGames, fetchLichessGames, gamesFromPgnText, checkChessCom, checkLichess } from './api.js';
 import { loadSettings, saveSettings, listReviews, getReview, putReview, removeReview, clearAllReviews, storageSize, mergeGameLists } from './store.js';
@@ -38,6 +38,7 @@ const state = {
   ply: 0,
   myColor: null,
   running: null,
+  fullAvailable: null,
   cancel: false,
   engineStatus: '',
   error: '',
@@ -490,9 +491,13 @@ function viewSettings() {
     '<h2>المحرك</h2>',
     '<div class="seg" id="engine-seg">',
     '<button data-eng="lite" class="' + (s.engine === 'lite' ? 'on' : '') + '">لايت <small>1.7 م.ب</small></button>',
-    '<button data-eng="full" class="' + (s.engine === 'full' ? 'on' : '') + '">كامل <small>94 م.ب</small></button>',
+    state.fullAvailable === false
+      ? '<button data-eng="full" disabled>كامل <small>مش مضمّن</small></button>'
+      : '<button data-eng="full" class="' + (s.engine === 'full' ? 'on' : '') + '">كامل <small>94 م.ب</small></button>',
     '</div>',
-    '<p class="note">اللايت جاهز فورًا وأقوى من أي لاعب بشري. الكامل بيحمّل مرة واحدة (94 م.ب) وبيبقى محفوظ بعد كده، وتقييمه أدق في المواضع الهادية.</p>',
+    state.fullAvailable === false
+      ? '<p class="note">النسخة المنشورة دي فيها المحرك اللايت بس (1.7 م.ب) عشان تفتح بسرعة على الموبايل. النسخة الكاملة شبكتها 94 م.ب ومستضافة على بلانيت فورج/جيت هاب مش بتقبل ملف بالحجم ده في الرفع من المتصفح، فمش مضمّنة هنا. اللايت في نفس العمق أقوى من أي لاعب بشري، والفرق بيظهر في المواضع الهادية والنهايات الطويلة.</p>'
+      : '<p class="note">اللايت جاهز فورًا وأقوى من أي لاعب بشري. الكامل بيحمّل مرة واحدة (94 م.ب) وبيبقى محفوظ بعد كده، وتقييمه أدق في المواضع الهادية.</p>',
     '<label class="field"><span>عمق التحليل: <b id="depth-val">' + s.depth + '</b></span><input type="range" id="depth" min="8" max="20" step="1" value="' + s.depth + '"></label>',
     '<label class="check"><input type="checkbox" id="autoreview" ' + (s.autoReview ? 'checked' : '') + '> راجع أحدث مباراة تلقائيًا بعد المزامنة</label>',
     '</section>',
@@ -594,7 +599,8 @@ async function doSync() {
 }
 
 async function getEngine() {
-  const kind = state.settings.engine;
+  let kind = state.settings.engine;
+  if (kind === 'full' && state.fullAvailable === false) kind = 'lite';
   if (engine && engineKind === kind) return engine;
   if (engine) { engine.destroy(); engine = null; }
   state.engineStatus = kind === 'full' ? 'بيحمّل المحرك الكامل…' : 'بيحمّل المحرك…';
@@ -690,4 +696,12 @@ window.__state = state;
 // first paint + first sync
 state.route = location.hash || '#/';
 render();
+fullEngineAvailable().then((ok) => {
+  state.fullAvailable = ok;
+  if (!ok && state.settings.engine === 'full') {
+    state.settings.engine = 'lite';
+    saveSettings(state.settings);
+  }
+  if ((location.hash || '#/') === '#/settings') render();
+});
 if (me().length) doSync();
