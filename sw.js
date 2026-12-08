@@ -1,5 +1,5 @@
 // sw.js — offline shell for the review app.
-const CACHE = 'chess-review-v1';
+const CACHE = 'chess-review-v2';
 const SHELL = [
   './',
   'index.html',
@@ -46,7 +46,7 @@ self.addEventListener('fetch', (event) => {
     if (hit) return hit;
     try {
       const res = await fetch(req);
-      if (res && res.ok && res.type === 'basic') cache.put(req, res.clone());
+      if (res && res.ok && res.type === 'basic') cache.put(req, res.clone()).catch(() => {});
       return res;
     } catch (e) {
       return hit || Response.error();

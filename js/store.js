@@ -7,7 +7,7 @@ const DEFAULTS = {
   chesscom: 'BlackAngel603',
   lichess: 'BlackAngel603',
   endgameai: 'BlackAngel',
-  engine: 'lite',
+  engine: 'full',
   depth: 12,
   autoReview: true,
   orientation: 'w',
