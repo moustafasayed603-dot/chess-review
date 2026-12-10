@@ -72,14 +72,21 @@ function materialFor(pos, color) {
 function sacrificeInLine(fenBefore, pv, mover) {
   if (!pv || pv.length < 2) return false;
   try {
+    const other = mover === 'w' ? 'b' : 'w';
     let pos = parseFen(fenBefore);
-    const start = materialFor(pos, mover);
-    for (let i = 0; i < Math.min(2, pv.length); i++) {
+    const net = (p) => materialFor(p, mover) - materialFor(p, other);
+    const start = net(pos);
+    const steps = Math.min(4, pv.length);
+    let dropAfterReply = null, dropAtEnd = null;
+    for (let i = 0; i < steps; i++) {
       const mv = uciToMove(pos, pv[i]);
       if (!mv) return false;
       pos = makeMove(pos, mv);
+      if (i === 1) dropAfterReply = start - net(pos);
+      if (i === steps - 1) dropAtEnd = start - net(pos);
     }
-    return start - materialFor(pos, mover) >= 2;
+    // Net material is down 2+ after the reply and still down 2+ at the end of the line.
+    return dropAfterReply >= 2 && dropAtEnd >= 2 && steps >= 3;
   } catch (e) {
     return false;
   }
@@ -182,7 +189,7 @@ export function classifyMove(o) {
   // Brilliant: a real sacrifice inside the engine's own best line, in a position that
   // was still a fight. Not awarded in already won or already lost games, where a
   // sacrifice says nothing about the move.
-  if (o.sac && o.isBest && !hadMate && !forced && loss <= 30 && after !== null && after >= 0 && before >= -100 && before <= 300 && gap !== null && gap >= 50) return 'brilliant';
+  if (o.sac && o.isBest && !hadMate && !forced && loss <= 30 && after !== null && after >= 0 && before >= -100 && before <= 400 && gap !== null && gap >= 50) return 'brilliant';
   // Great: the only move that keeps a real advantage, in a game still being decided.
   if (gap !== null && gap >= 250 && bestCp !== null && bestCp >= 100 && before <= 700 && !forced) return 'great';
   // Only move: every alternative gives up a chunk of the position. Not counted in a
