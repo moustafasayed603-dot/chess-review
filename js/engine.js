@@ -58,6 +58,7 @@ export class Engine {
     this.lines = [];
     this.pending = null;
     this.info = null;
+    this.multi = {};
     this.onInfo = null;
   }
 
@@ -98,7 +99,8 @@ export class Engine {
       if (line.startsWith('info ') && line.includes(' score ')) {
         const parsed = parseInfo(line);
         if (parsed) {
-          this.info = parsed;
+          if (parsed.multipv > 1) this.multi[parsed.multipv] = parsed;
+          else { this.info = parsed; this.multi[1] = parsed; }
           if (this.onInfo) this.onInfo(parsed);
         }
       }
@@ -141,6 +143,7 @@ export class Engine {
   // Evaluate one position. Returns {cp, mate, best, pv, depth, nodes}.
   async analyze(fen, depth, onInfo) {
     this.info = null;
+    this.multi = {};
     this.onInfo = onInfo || null;
     this.post('position fen ' + fen);
     const info = await this.waitFor('bestmove', () => this.post('go depth ' + depth), 120000);
@@ -156,6 +159,34 @@ export class Engine {
     };
   }
 
+  // Evaluate one position and keep the top `n` lines (MultiPV).
+  // Returns [{cp, mate, best, pv, depth, nodes}] ordered best first.
+  async analyzeLines(fen, depth, n = 2) {
+    const count = Math.max(2, Math.min(3, n));
+    this.multi = {};
+    this.info = null;
+    this.onInfo = null;
+    this.post('setoption name MultiPV value ' + count);
+    this.post('position fen ' + fen);
+    await this.waitFor('bestmove', () => this.post('go depth ' + depth), 180000);
+    this.post('setoption name MultiPV value 1');
+    const out = [];
+    for (let i = 1; i <= count; i++) {
+      const e = this.multi[i];
+      if (!e) continue;
+      out.push({
+        cp: e.cp === undefined ? null : e.cp,
+        mate: e.mate === undefined ? null : e.mate,
+        best: e.best || null,
+        pv: e.pv || [],
+        depth: e.depth || depth,
+        nodes: e.nodes || 0,
+        multipv: i,
+      });
+    }
+    return out;
+  }
+
   stop() {
     this.post('stop');
   }
@@ -166,6 +197,7 @@ export class Engine {
 }
 
 function parseInfo(line) {
+  const mpv = /(?:^| )multipv (\d+)/.exec(line);
   const depth = /(?:^| )depth (\d+)/.exec(line);
   const cp = /score cp (-?\d+)/.exec(line);
   const mate = /score mate (-?\d+)/.exec(line);
@@ -173,6 +205,7 @@ function parseInfo(line) {
   const nodes = /(?:^| )nodes (\d+)/.exec(line);
   if (!cp && !mate) return null;
   return {
+    multipv: mpv ? +mpv[1] : 1,
     depth: depth ? +depth[1] : 0,
     cp: cp ? +cp[1] : null,
     mate: mate ? +mate[1] : null,

@@ -375,9 +375,8 @@ function movesList(review, currentPly) {
     const on = (w && currentPly === w.ply + 1) || (b && currentPly === b.ply + 1);
     rows.push('<div class="mv-row' + (on ? ' on' : '') + '"><span class="mv-no">' + (i / 2 + 1) + '</span>' + cell(w) + cell(b) + '</div>');
   }
-  const pending = { brilliant: 1, great: 1, only: 1 };
   const legend = GRADE_ORDER
-    .map((g) => '<span><i style="background:' + GRADE_COLOR[g] + '"></i>' + GRADE_LABEL[g] + (pending[g] ? ' <em>قريبًا</em>' : '') + '</span>').join('');
+    .map((g) => '<span><i style="background:' + GRADE_COLOR[g] + '"></i>' + GRADE_LABEL[g] + '</span>').join('');
   return [
     '<div class="mv-legend">' + legend + '</div>',
     '<p class="note">التصنيف محسوب على جهازك من تقييم المحرك، وقد يختلف عن chess.com في بعض النقلات.</p>',
@@ -756,7 +755,7 @@ async function startReview(game) {
     const review = await reviewGame(parsed, eng, { depth: state.settings.depth, engineKind }, {
       shouldStop: () => state.cancel,
       onProgress: (p) => {
-        state.running = { done: p.done, total: p.total, label: 'الموضع ' + p.done + ' من ' + p.total };
+        state.running = { done: p.done, total: p.total, label: p.label || ('الموضع ' + p.done + ' من ' + p.total) };
         const bar = document.querySelector('.running .bar i');
         const cnt = document.querySelector('.running .count');
         if (bar) bar.style.width = Math.round((p.done / p.total) * 100) + '%';

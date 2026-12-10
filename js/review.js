@@ -1,5 +1,5 @@
 // review.js — turns a parsed game plus engine evaluations into a full review.
-import { parseFen, toFen, legalMoves, uciToMove, moveToSan } from './chess.js';
+import { parseFen, toFen, legalMoves, uciToMove, moveToSan, makeMove } from './chess.js';
 
 export const GRADE_LABEL = {
   brilliant: 'نقلة عبقرية',
@@ -55,6 +55,42 @@ export function bookHas(fenBefore, uci) {
 }
 
 const PIECE_VALUE = { p: 1, n: 3, b: 3, r: 5, q: 9, k: 0 };
+
+function materialFor(pos, color) {
+  let sum = 0;
+  for (let i = 0; i < 64; i++) {
+    const p = pos.board[i];
+    if (!p) continue;
+    const white = p === p.toUpperCase();
+    if ((color === 'w') === white) sum += PIECE_VALUE[p.toLowerCase()] || 0;
+  }
+  return sum;
+}
+
+// A sacrifice is material given up inside the engine's own best line: the mover is
+// down at least two points after the move and the opponent's reply.
+function sacrificeInLine(fenBefore, pv, mover) {
+  if (!pv || pv.length < 2) return false;
+  try {
+    let pos = parseFen(fenBefore);
+    const start = materialFor(pos, mover);
+    for (let i = 0; i < Math.min(2, pv.length); i++) {
+      const mv = uciToMove(pos, pv[i]);
+      if (!mv) return false;
+      pos = makeMove(pos, mv);
+    }
+    return start - materialFor(pos, mover) >= 2;
+  } catch (e) {
+    return false;
+  }
+}
+
+function harmonicMean(values) {
+  if (!values.length) return 0;
+  let sum = 0;
+  for (const v of values) sum += 1 / Math.max(20, v);
+  return values.length / sum;
+}
 
 export function winPercent(cp) {
   const c = Math.max(-1000, Math.min(1000, cp));
@@ -138,6 +174,20 @@ export function classifyMove(o) {
   if (hadMate && !keptMate && loss >= 50) return 'miss';
   // Clearly winning, and the move keeps an edge but throws the win away.
   if (o.winBefore >= 80 && o.winAfter >= 50 && o.winAfter <= 72 && loss >= 80 && !decided) return 'miss';
+  const gap = typeof o.gap === 'number' ? o.gap : null;
+  const bestCp = typeof o.bestCp === 'number' ? o.bestCp : null;
+  const before = typeof o.evalBeforeMover === 'number' ? o.evalBeforeMover : 0;
+  const after = typeof o.evalAfterMover === 'number' ? o.evalAfterMover : null;
+  const forced = o.legalCount !== undefined && o.legalCount !== null && o.legalCount <= 1;
+  // Brilliant: a real sacrifice inside the engine's own best line, in a position that
+  // was still a fight. Not awarded in already won or already lost games, where a
+  // sacrifice says nothing about the move.
+  if (o.sac && o.isBest && !hadMate && !forced && loss <= 30 && after !== null && after >= 0 && before >= -100 && before <= 300 && gap !== null && gap >= 50) return 'brilliant';
+  // Great: the only move that keeps a real advantage, in a game still being decided.
+  if (gap !== null && gap >= 250 && bestCp !== null && bestCp >= 100 && before <= 700 && !forced) return 'great';
+  // Only move: every alternative gives up a chunk of the position. Not counted in a
+  // lost game (there it is just the best move) and never for a forced move.
+  if (gap !== null && gap >= 150 && bestCp !== null && bestCp >= -150 && before <= 500 && !forced) return 'only';
   if (o.isBest) return 'best';
   if (loss <= 25) return 'excellent';
   if (loss <= 60) return 'good';
@@ -198,6 +248,27 @@ export async function reviewGame(game, engine, opts = {}, hooks = {}) {
     if (hooks.onProgress) hooks.onProgress({ done: i + 1, total: positions.length, ply: i });
   }
 
+  // Second pass: ask for the runner-up line only where the player found the engine's
+  // best move. Great / Only Move / Brilliant are defined by the gap to that runner-up,
+  // so nowhere else needs the extra work.
+  const second = new Array(game.moves.length).fill(null);
+  if (typeof engine.analyzeLines === 'function') {
+    const cands = [];
+    for (let i = 0; i < game.moves.length; i++) {
+      const b = evals[i];
+      if (b && b.raw && b.raw.best && b.raw.best === game.moves[i].uci) cands.push(i);
+    }
+    for (let k = 0; k < cands.length; k++) {
+      if (hooks.shouldStop && hooks.shouldStop()) throw new Error('stopped');
+      const i = cands[k];
+      if (hooks.onProgress) hooks.onProgress({ done: positions.length, total: positions.length, ply: i, phase: 'second', label: 'الخط الثاني ' + (k + 1) + ' من ' + cands.length });
+      try {
+        const lines = await engine.analyzeLines(positions[i], depth, 2);
+        if (lines && lines.length >= 2) second[i] = lines;
+      } catch (e) { /* one position failing must not kill the review */ }
+    }
+  }
+
   const moves = game.moves.map((m, i) => {
     const before = evals[i];
     const after = evals[i + 1];
@@ -210,8 +281,28 @@ export async function reviewGame(game, engine, opts = {}, hooks = {}) {
     const winBefore = winPercent(beforeCp);
     const winAfter = winPercent(afterCp);
     const bookMove = bookHas(m.fenBefore, m.uci);
+    let gap = null, altCp = null, sac = false, bestCp = null, altSan = null;
+    const lines = second[i];
+    if (lines) {
+      const c1 = clampCp(evalToCp(lines[0], before.turn).cp * sign);
+      const c2 = clampCp(evalToCp(lines[1], before.turn).cp * sign);
+      bestCp = c1;
+      altCp = c2;
+      gap = Math.max(0, Math.round(c1 - c2));
+      sac = sacrificeInLine(m.fenBefore, lines[0].pv, mover);
+      if (lines[1] && lines[1].best) {
+        try {
+          const pos2 = parseFen(m.fenBefore);
+          const am = uciToMove(pos2, lines[1].best);
+          if (am) altSan = moveToSan(pos2, am);
+        } catch (e) { altSan = null; }
+      }
+    }
+    let legalCount = null;
+    try { legalCount = legalMoves(parseFen(m.fenBefore)).length; } catch (e) { legalCount = null; }
     const grade = classifyMove({
       loss, isBest, evalBeforeMover: beforeCp, winBefore, winAfter, bookMove,
+      gap, bestCp, sac, altSan, legalCount, evalAfterMover: afterCp,
       mateBefore: before.mate === null || before.mate === undefined ? null : before.mate * sign,
       mateAfter: after.mate === null || after.mate === undefined ? null : after.mate * sign,
     });
@@ -228,6 +319,7 @@ export async function reviewGame(game, engine, opts = {}, hooks = {}) {
       ply: i, san: m.san, uci: m.uci, color: mover, phase,
       evalWhite: before.cp, evalAfterWhite: after.cp, mate: before.mate, mateAfter: after.mate,
       loss, grade, accuracy, book: bookMove,
+      gap, altCp, sac, altSan,
       bestUci: before.raw ? before.raw.best : null, bestSan,
       clock: m.clock === undefined ? null : m.clock,
       depth: before.raw ? before.raw.depth : depth,
@@ -240,13 +332,17 @@ export async function reviewGame(game, engine, opts = {}, hooks = {}) {
     if (!own.length) return null;
     const counts = {};
     for (const k of Object.keys(GRADE_LABEL)) counts[k] = 0;
-    let lossSum = 0, accSum = 0;
-    for (const m of own) { counts[m.grade]++; lossSum += m.loss; accSum += m.accuracy; }
+    let lossSum = 0;
+    for (const m of own) { counts[m.grade]++; lossSum += m.loss; }
     const acpl = Math.round(lossSum / own.length);
-    const accuracy = Math.round((accSum / own.length) * 10) / 10;
+    // Half plain mean, half harmonic mean (floored): a blunder costs more than a good
+    // move wins back, without one collapsed position wiping out the game.
+    const accs = own.map((m) => m.accuracy);
+    const arith = accs.reduce((a, b) => a + b, 0) / accs.length;
+    const accuracy = Math.round(((arith + harmonicMean(accs)) / 2) * 10) / 10;
     return {
       moves: own.length, counts, acpl, accuracy,
-      rating: ratingFromAccuracy(accuracy),
+      rating: ratingFromAccuracy(Math.round(arith * 10) / 10),
       byPhase: phaseStats(moves, color),
       timePressure: timePressureStats(moves, color),
     };
