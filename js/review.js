@@ -1,5 +1,5 @@
 // review.js — turns a parsed game plus engine evaluations into a full review.
-import { parseFen, toFen, legalMoves, uciToMove, moveToSan, makeMove } from './chess.js';
+import { parseFen, toFen, legalMoves, uciToMove, moveToSan, makeMove, inCheck } from './chess.js';
 
 export const GRADE_LABEL = {
   brilliant: 'نقلة عبقرية',
@@ -148,6 +148,16 @@ function phaseFor(fen, ply) {
 
 function clampCp(cp) { return Math.max(-1500, Math.min(1500, cp)); }
 
+// True when the position after this move is checkmate: no legal move and the king is in
+// check. Stockfish has no score for a mated position (it answers "mate 0"), so the move
+// that delivers mate would otherwise look like a huge loss.
+function deliversCheckmate(fenAfter) {
+  try {
+    const pos = parseFen(fenAfter);
+    return legalMoves(pos).length === 0 && inCheck(pos, pos.turn);
+  } catch (e) { return false; }
+}
+
 function evalToCp(ev, turn) {
   // returns centipawns from White's point of view, plus mate info
   if (!ev) return { cp: 0, mate: null };
@@ -282,7 +292,10 @@ export async function reviewGame(game, engine, opts = {}, hooks = {}) {
     const mover = m.color;
     const sign = mover === 'w' ? 1 : -1;
     const beforeCp = clampCp(before.cp * sign);
-    const afterCp = clampCp(after.cp * sign);
+    // A move that mates the opponent is the best possible move: it costs nothing and must
+    // never be graded as a missed chance, whatever the engine says about the final position.
+    const mateDelivered = deliversCheckmate(m.fenAfter);
+    const afterCp = mateDelivered ? beforeCp : clampCp(after.cp * sign);
     const loss = Math.max(0, Math.round(beforeCp - afterCp));
     const isBest = before.raw && before.raw.best && before.raw.best === m.uci;
     const winBefore = winPercent(beforeCp);
@@ -307,7 +320,7 @@ export async function reviewGame(game, engine, opts = {}, hooks = {}) {
     }
     let legalCount = null;
     try { legalCount = legalMoves(parseFen(m.fenBefore)).length; } catch (e) { legalCount = null; }
-    const grade = classifyMove({
+    const grade = mateDelivered ? 'best' : classifyMove({
       loss, isBest, evalBeforeMover: beforeCp, winBefore, winAfter, bookMove,
       gap, bestCp, sac, altSan, legalCount, evalAfterMover: afterCp,
       mateBefore: before.mate === null || before.mate === undefined ? null : before.mate * sign,
@@ -324,7 +337,8 @@ export async function reviewGame(game, engine, opts = {}, hooks = {}) {
     }
     return {
       ply: i, san: m.san, uci: m.uci, color: mover, phase,
-      evalWhite: before.cp, evalAfterWhite: after.cp, mate: before.mate, mateAfter: after.mate,
+      evalWhite: before.cp, evalAfterWhite: mateDelivered ? before.cp : after.cp,
+      mate: before.mate, mateAfter: mateDelivered ? 0 : after.mate,
       loss, grade, accuracy, book: bookMove,
       gap, altCp, sac, altSan,
       bestUci: before.raw ? before.raw.best : null, bestSan,

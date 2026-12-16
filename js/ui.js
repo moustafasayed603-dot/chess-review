@@ -327,6 +327,7 @@ function evalGraph(review, currentPly) {
 }
 
 function evalText(cp, mate) {
+  if (mate === 0) return 'كش مات';
   if (mate !== null && mate !== undefined) return 'مات في ' + Math.abs(mate);
   const v = cp / 100;
   return (v > 0 ? '+' : '') + v.toFixed(1);
