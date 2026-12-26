@@ -13,9 +13,10 @@ export const GRADE_LABEL = {
   inaccuracy: 'عدم دقة',
   mistake: 'خطأ',
   blunder: 'خطأ فادح',
+  tricky: 'نقلة ماكرة',
 };
 
-export const GRADE_ORDER = ['brilliant', 'great', 'only', 'book', 'best', 'excellent', 'good', 'miss', 'inaccuracy', 'mistake', 'blunder'];
+export const GRADE_ORDER = ['brilliant', 'great', 'only', 'book', 'best', 'excellent', 'good', 'tricky', 'miss', 'inaccuracy', 'mistake', 'blunder'];
 
 export const GRADE_COLOR = {
   brilliant: '#1fc7d4',
@@ -29,6 +30,7 @@ export const GRADE_COLOR = {
   inaccuracy: '#e8c547',
   mistake: '#ef8b3c',
   blunder: '#e0524a',
+  tricky: '#e07ab8',
 };
 
 // Opening book: position (first four FEN fields) -> moves that are theory there.
@@ -174,9 +176,9 @@ function gradeFor(loss, isBest, evalBeforeMover) {
 }
 
 /**
- * Our own move classification. Brilliant / Great / Only Move are not produced yet:
- * they need the engine's second-best line (MultiPV 2), which the analyzer does not
- * request. Book and Miss are computed here.
+ * Our own move classification. Brilliant / Great / Only Move use the engine's
+ * second-best line (MultiPV 2). Tricky is added after the whole game is graded, because
+ * it also looks at what the opponent did next.
  */
 export function classifyMove(o) {
   const loss = o.loss || 0;
@@ -196,10 +198,13 @@ export function classifyMove(o) {
   const before = typeof o.evalBeforeMover === 'number' ? o.evalBeforeMover : 0;
   const after = typeof o.evalAfterMover === 'number' ? o.evalAfterMover : null;
   const forced = o.legalCount !== undefined && o.legalCount !== null && o.legalCount <= 1;
-  // Brilliant: a real sacrifice inside the engine's own best line, in a position that
-  // was still a fight. Not awarded in already won or already lost games, where a
-  // sacrifice says nothing about the move.
-  if (o.sac && o.isBest && !hadMate && !forced && loss <= 30 && after !== null && after >= 0 && before >= -100 && before <= 400 && gap !== null && gap >= 50) return 'brilliant';
+  // Brilliant: a sound piece sacrifice that is the engine's own best move. The sacrifice
+  // has to be the best move, it must not leave you worse, and it must be a real piece
+  // (pawn pushes and king moves are not sacrifices). The position only has to be
+  // undecided, not still equal: a sacrifice that wins from +6 is still the point of the
+  // game, which is how the other reviewers mark it.
+  const moverPiece = o.moverPiece || null;
+  if (o.sac && o.isBest && !hadMate && !forced && !o.bookMove && loss <= 30 && after !== null && after >= 0 && before >= -100 && before <= 800 && moverPiece !== 'p' && moverPiece !== 'k') return 'brilliant';
   // Great: the only move that keeps a real advantage, in a game still being decided.
   if (gap !== null && gap >= 250 && bestCp !== null && bestCp >= 100 && before <= 700 && !forced) return 'great';
   // Only move: every alternative gives up a chunk of the position. Not counted in a
@@ -320,6 +325,17 @@ export async function reviewGame(game, engine, opts = {}, hooks = {}) {
     }
     let legalCount = null;
     try { legalCount = legalMoves(parseFen(m.fenBefore)).length; } catch (e) { legalCount = null; }
+    // The piece that moved (needed so a pawn push or a king move is never called a sacrifice)
+    // and whether this move just recaptured on the square the opponent moved to.
+    let moverPiece = null;
+    try {
+      const pos0 = parseFen(m.fenBefore);
+      const fromSq = m.uci ? (Number(m.uci[1]) - 1) * 8 + 'abcdefgh'.indexOf(m.uci[0]) : -1;
+      const pc = fromSq >= 0 ? pos0.board[fromSq] : null;
+      moverPiece = pc ? pc.toLowerCase() : null;
+    } catch (e) { moverPiece = null; }
+    const prevUci = i > 0 && game.moves[i - 1] ? game.moves[i - 1].uci : null;
+    const isRecap = !!(prevUci && m.uci && m.uci.slice(2, 4) === prevUci.slice(2, 4) && m.uci.slice(0, 2) !== prevUci.slice(2, 4));
     const grade = mateDelivered ? 'best' : classifyMove({
       loss, isBest, evalBeforeMover: beforeCp, winBefore, winAfter, bookMove,
       gap, bestCp, sac, altSan, legalCount, evalAfterMover: afterCp,
@@ -341,12 +357,29 @@ export async function reviewGame(game, engine, opts = {}, hooks = {}) {
       mate: before.mate, mateAfter: mateDelivered ? 0 : after.mate,
       loss, grade, accuracy, book: bookMove,
       gap, altCp, sac, altSan,
+      moverPiece, threat: !!sac || /[+#]$/.test(m.san) || (after.mate !== null && after.mate !== undefined && after.mate * sign > 0),
       bestUci: before.raw ? before.raw.best : null, bestSan,
+      bestThreat: /[+#]$/.test(bestSan || ''), isRecap,
       clock: m.clock === undefined ? null : m.clock,
       depth: before.raw ? before.raw.depth : depth,
       fenBefore: m.fenBefore, fenAfter: m.fenAfter,
     };
   });
+
+  // Tricky: a move that is only good or slightly inaccurate, yet sets a concrete threat
+  // (a sacrifice, a check, or a mate threat) that the engine's own best move does not set,
+  // and the opponent then went wrong. That is the "puts your opponent in a hard spot"
+  // idea: a trap that worked, not just any check.
+  for (let i = 0; i < moves.length - 1; i++) {
+    const m = moves[i];
+    const next = moves[i + 1];
+    if (!m || !next) continue;
+    if (m.grade !== 'good' && m.grade !== 'inaccuracy') continue;
+    if (!m.threat || m.bestThreat || m.isRecap) continue;
+    if (Math.abs((m.color === 'w' ? 1 : -1) * m.evalWhite) > 700) continue;
+    if (!['inaccuracy', 'mistake', 'blunder'].includes(next.grade)) continue;
+    m.grade = 'tricky';
+  }
 
   const summary = (color) => {
     const own = moves.filter((m) => m.color === color);
